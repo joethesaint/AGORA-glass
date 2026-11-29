@@ -28,7 +28,7 @@ class ArcPinner:
         # Load configuration
         self.rpc_url = os.getenv("RPC", "https://rpc.testnet.arc-node.thecanteenapp.com/v1/swrm_42b1f431a6cfa6a62d2c14e6c91d2c39545bc99bb8ee5c241f85f8108a4af369")
         self.registry_address = os.getenv(
-            "REGISTRY_ADDRESS", "0x0000000000000000000000000000000000000000"
+            "REGISTRY_ADDRESS", "0x11578f77Be7D3f9827E89F51cc956801C7e42e09"
         )
         self.private_key = os.getenv("AGENT_PRIVATE_KEY")
         
@@ -85,7 +85,7 @@ class ArcPinner:
 
             # Sign and send
             signed_tx = self.w3.eth.account.sign_transaction(tx, self.private_key)
-            tx_hash = await self.w3.eth.send_raw_transaction(signed_tx.rawTransaction)
+            tx_hash = await self.w3.eth.send_raw_transaction(signed_tx.raw_transaction)
             
             # Increment local nonce
             self._nonce += 1

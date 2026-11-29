@@ -1,4 +1,5 @@
 import asyncio
+import os
 import numpy as np
 from collections import deque
 from src.base import BaseComponent
@@ -79,15 +80,16 @@ class MarketDataMonitor(BaseComponent):
                     )
                 )
             
-            # Update much faster for realism (every 500ms)
-            await asyncio.sleep(0.5)
+            # Throttle updates to prevent frontend performance issues in mock mode
+            await asyncio.sleep(5.0)
 
     async def _run_live(self):
         """Live volatility monitoring using high-speed WebSockets."""
         self.logger.info("live_volatility_ws_start")
         
         # Initialize Info with WebSocket enabled
-        self._info = Info(constants.TESTNET_API_URL, skip_ws=False)
+        api_url = os.getenv("HL_API_URL", constants.TESTNET_API_URL)
+        self._info = Info(api_url, skip_ws=False)
         
         # Subscribe to real-time mid prices
         self._info.subscribe({"type": "allMids"}, self._on_ws_msg)

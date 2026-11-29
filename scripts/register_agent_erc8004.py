@@ -18,28 +18,28 @@ IDENTITY_REGISTRY_ADDR = "0x8004A818BFB912233c491871b3d84c89A494BD9e"
 IDENTITY_REGISTRY_ABI = [
     {
         "inputs": [
-            {"internalType": "address", "name": "owner", "type": "address"},
             {"internalType": "string", "name": "metadataURI", "type": "string"}
         ],
-        "name": "registerAgent",
-        "outputs": [{"internalType": "uint256", "name": "tokenId", "type": "uint256"}],
+        "name": "register",
+        "outputs": [],
         "stateMutability": "nonpayable",
         "type": "function",
     },
     {
         "anonymous": False,
         "inputs": [
-            {"indexed": True, "internalType": "uint256", "name": "tokenId", "type": "uint256"},
-            {"indexed": True, "internalType": "address", "name": "owner", "type": "address"},
-            {"indexed": False, "internalType": "string", "name": "metadataURI", "type": "string"}
+            {"indexed": True, "name": "from", "type": "address"},
+            {"indexed": True, "name": "to", "type": "address"},
+            {"indexed": True, "name": "tokenId", "type": "uint256"},
         ],
-        "name": "AgentRegistered",
+        "name": "Transfer",
         "type": "event",
     }
 ]
 
 async def register_agent():
-    rpc_url = os.getenv("RPC", "https://rpc.testnet.arc-node.thecanteenapp.com/v1/swrm_42b1f431a6cfa6a62d2c14e6c91d2c39545bc99bb8ee5c241f85f8108a4af369")
+    # Use the fresh RPC URL from arc-canteen
+    rpc_url = os.getenv("RPC", "https://rpc.testnet.arc-node.thecanteenapp.com/v1/swrm_31343e72a70bce6016fafe6a36cfbe7b3e4ef855352f4200e60d79bbb5a29132")
     private_key = os.getenv("AGENT_PRIVATE_KEY")
     
     # Example Metadata URI (In production, this should be an IPFS hash pointing to the Agent Card)
@@ -64,9 +64,8 @@ async def register_agent():
         # 1. Build Transaction
         nonce = await w3.eth.get_transaction_count(account.address)
         
-        logger.info("Building registerAgent transaction...")
-        tx = await contract.functions.registerAgent(
-            account.address,
+        logger.info("Building register transaction...")
+        tx = await contract.functions.register(
             metadata_uri
         ).build_transaction({
             "chainId": 5042002,
@@ -80,7 +79,7 @@ async def register_agent():
         signed_tx = w3.eth.account.sign_transaction(tx, private_key)
         
         logger.info("Sending transaction to Arc Testnet...")
-        tx_hash = await w3.eth.send_raw_transaction(signed_tx.rawTransaction)
+        tx_hash = await w3.eth.send_raw_transaction(signed_tx.raw_transaction)
         
         logger.info(f"Transaction sent! Hash: {tx_hash.hex()}")
         logger.info("Waiting for confirmation (Arc finality < 1s)...")
@@ -89,9 +88,16 @@ async def register_agent():
         
         if receipt.status == 1:
             logger.info("✅ SUCCESS: AGORA Sentinel registered as an official AI Agent on Arc!")
-            # Extract TokenID from logs if needed
+            
+            # Extract TokenID from logs
+            logs = contract.events.Transfer().process_receipt(receipt)
+            token_id = "UNKNOWN"
+            if logs:
+                token_id = logs[0]['args']['tokenId']
+            
             print(f"\n--- REGISTRATION COMPLETE ---")
             print(f"AGENT_IDENTITY_TOKEN_TX={tx_hash.hex()}")
+            print(f"AGENT_TOKEN_ID={token_id}")
             print(f"CONTRACT_ADDRESS={IDENTITY_REGISTRY_ADDR}")
             print(f"METADATA_URI={metadata_uri}")
         else:

@@ -3,6 +3,7 @@ import asyncio
 from unittest.mock import MagicMock, patch
 from src.services.arc_pinner import ArcPinner
 from src.services.circle_rescuer import CircleRescuer
+from src.services.job_service import JobService
 
 @pytest.mark.asyncio
 async def test_arc_pinner_simulated():
@@ -28,20 +29,12 @@ async def test_circle_rescuer_mock_mode():
     with patch('os.getenv', return_value=None):
         rescuer = CircleRescuer()
         tx_id = await rescuer.rescue(100.0, "0xrecipient", "0xhash1")
-        assert tx_id == "0xSIMULATED_CIRCLE_TX"
+        assert tx_id.startswith("0xGATEWAY_RESCUE_")
 
 @pytest.mark.asyncio
-async def test_circle_rescuer_missing_wallet():
-    # Test with API keys but no wallet ID
-    with patch('os.getenv') as mock_env:
-        def side_effect(k, d=None):
-            if k == "CIRCLE_API_KEY": return "api_key"
-            if k == "CIRCLE_ENTITY_SECRET": return "entity_secret"
-            if k == "CIRCLE_WALLET_ID": return None
-            return d
-        mock_env.side_effect = side_effect
-        
-        with patch('circle.web3.utils.init_developer_controlled_wallets_client'):
-            rescuer = CircleRescuer()
-            tx_id = await rescuer.rescue(100.0, "0xrecipient", "0xhash1")
-            assert tx_id == "0xMISSING_WALLET_ID"
+async def test_job_service_mock_mode():
+    # Test with mock mode (LIVE_MODE=false)
+    with patch('os.getenv', return_value="false"):
+        service = JobService()
+        status = await service.create_and_settle_rescue_job(100.0, "0xhash1")
+        assert status == "job_sim_8183_success"

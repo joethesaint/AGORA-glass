@@ -80,8 +80,8 @@ class PerpMonitor(BaseComponent):
                     )
                 )
             
-            # High frequency updates for a "fast" feel
-            await asyncio.sleep(1.0)
+            # Throttle updates to prevent frontend performance issues in mock mode
+            await asyncio.sleep(5.0)
 
     async def _run_live_loop(self):
         """Live position monitoring using high-speed WebSockets and polling."""
@@ -89,8 +89,9 @@ class PerpMonitor(BaseComponent):
             "position_ws_start", account=self.account_address, exchange="Hyperliquid"
         )
         
-        # Initialize Info with WebSocket enabled
-        self._info = Info(constants.TESTNET_API_URL, skip_ws=False)
+        # 2. Subscribe to user-specific events (fills, liquidations, etc.)
+        api_url = os.getenv("HL_API_URL", constants.TESTNET_API_URL)
+        self._info = Info(api_url, skip_ws=False)
         
         # 1. Initial Snapshot
         await self._poll_user_state()

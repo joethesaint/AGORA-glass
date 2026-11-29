@@ -28,7 +28,7 @@ class VaultService:
         self.logger = logging.getLogger("VaultService")
         
         self.rpc_url = os.getenv("RPC", "https://rpc.testnet.arc-node.thecanteenapp.com/v1/swrm_42b1f431a6cfa6a62d2c14e6c91d2c39545bc99bb8ee5c241f85f8108a4af369")
-        self.vault_address = os.getenv("VAULT_ADDRESS", "0x0000000000000000000000000000000000000000")
+        self.vault_address = os.getenv("VAULT_ADDRESS", "0xdF07b67C2AdC1b53cC2571b71E9800014447615C")
         self.private_key = os.getenv("AGENT_PRIVATE_KEY")
         
         self.w3 = AsyncWeb3(AsyncHTTPProvider(self.rpc_url))
@@ -94,7 +94,7 @@ class VaultService:
 
             # Sign and send
             signed_tx = self.w3.eth.account.sign_transaction(tx, self.private_key)
-            tx_hash = await self.w3.eth.send_raw_transaction(signed_tx.rawTransaction)
+            tx_hash = await self.w3.eth.send_raw_transaction(signed_tx.raw_transaction)
             
             # Increment local nonce
             self._nonce += 1
