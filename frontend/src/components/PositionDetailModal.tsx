@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useWalletStore } from '@/stores/walletStore';
-import { X, TrendingUp, TrendingDown, Clock, AlertTriangle, Plus, Minus, RefreshCw, BarChart3, History, Lock } from 'lucide-react';
+import { useMarketDataStore } from '@/stores/marketDataStore';
+import { coinGeckoUrl } from '@/lib/coingecko';
+import { usePrivy } from '@privy-io/react-auth';
+import { X, TrendingUp, TrendingDown, Clock, AlertTriangle, Plus, Minus, RefreshCw, BarChart3, History, Lock, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Position } from '@/types/position';
 import {
@@ -37,6 +40,15 @@ const formatCurrency = (value: number) => {
 
 const formatPercent = (value: number) => `${(value * 100).toFixed(2)}%`;
 
+const formatCompact = (value: number) => {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value);
+};
+
 const formatTime = (timestamp: number) => {
   return new Intl.DateTimeFormat('en-US', {
     hour: '2-digit',
@@ -60,14 +72,17 @@ export const PositionDetailModal = ({
   onDeleverage,
   onClosePosition,
 }: PositionDetailModalProps) => {
-  const { isConnected, setIsModalOpen } = useWalletStore();
+  const { isConnected } = useWalletStore();
+  const { login } = usePrivy();
+  const marketData = useMarketDataStore((s) => (position ? s.getForSymbol(position.symbol) : undefined));
+  const ensureMarketDataFresh = useMarketDataStore((s) => s.ensureFresh);
   const [activeTab, setActiveTab] = useState<'overview' | 'history' | 'actions'>('overview');
   const [marginAmount, setMarginAmount] = useState('');
   const [deleverageAmount, setDeleverageAmount] = useState('');
 
   const handleGatedAction = (action: () => void) => {
     if (!isConnected) {
-      setIsModalOpen(true);
+      login();
     } else {
       action();
     }
@@ -121,13 +136,14 @@ export const PositionDetailModal = ({
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
+      ensureMarketDataFresh();
     } else {
       document.body.style.overflow = 'unset';
     }
     return () => {
       document.body.style.overflow = 'unset';
     };
-  }, [isOpen]);
+  }, [isOpen, ensureMarketDataFresh]);
 
   if (!position) return null;
 
@@ -190,6 +206,52 @@ export const PositionDetailModal = ({
                 >
                   <X size={20} className="text-[#8A93A3]" />
                 </button>
+              </div>
+
+              {/* Instrument Info */}
+              <div className="flex items-center gap-4 px-6 py-4 border-b border-[#1E2532] bg-[#111111]/50">
+                {marketData?.image ? (
+                  <img
+                    src={marketData.image}
+                    alt={marketData.name}
+                    className="w-9 h-9 rounded-full flex-shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-[#1E2532] flex-shrink-0" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-white truncate">
+                    {marketData?.name || 'Instrument data unavailable'}
+                  </p>
+                  {marketData ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 mt-0.5 text-xs font-mono text-[#8A93A3]">
+                      <span>Spot {formatCurrency(marketData.currentPrice)}</span>
+                      {marketData.priceChangePercentage24h !== null && (
+                        <span className={marketData.priceChangePercentage24h >= 0 ? 'text-[#00D98F]' : 'text-[#FF3B3B]'}>
+                          {marketData.priceChangePercentage24h >= 0 ? '+' : ''}
+                          {marketData.priceChangePercentage24h.toFixed(2)}% 24h
+                        </span>
+                      )}
+                      <span>Mkt Cap {formatCompact(marketData.marketCap)}</span>
+                      <span>Vol {formatCompact(marketData.totalVolume)}</span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#484848] mt-0.5">
+                      Reference data via CoinGecko is temporarily unavailable — position figures above are unaffected.
+                    </p>
+                  )}
+                </div>
+                {marketData && (
+                  <a
+                    href={coinGeckoUrl(marketData.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 text-xs text-[#00A3FF] hover:underline flex-shrink-0"
+                  >
+                    CoinGecko
+                    <ExternalLink size={12} />
+                  </a>
+                )}
               </div>
 
               {/* Tabs */}

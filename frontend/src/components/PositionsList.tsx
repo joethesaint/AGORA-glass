@@ -1,10 +1,12 @@
 'use client';
 
-import React, { memo } from 'react';
+import React, { memo, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { StatusBadge } from './StatusBadge';
 import { Position } from '@/types/position';
 import { useWalletStore } from '@/stores/walletStore';
+import { useMarketDataStore } from '@/stores/marketDataStore';
+import { usePrivy } from '@privy-io/react-auth';
 import {
   Plus,
   Minus,
@@ -28,12 +30,19 @@ interface PositionCardEnhancedProps {
 
 export const PositionCardEnhanced = memo<PositionCardEnhancedProps>(
   ({ position, onClose, onAddMargin, onDeleverage, onClick }) => {
-    const { isConnected, setIsModalOpen } = useWalletStore();
+    const { isConnected } = useWalletStore();
+    const { login } = usePrivy();
+    const marketData = useMarketDataStore((s) => s.getForSymbol(position.symbol));
+    const ensureMarketDataFresh = useMarketDataStore((s) => s.ensureFresh);
+
+    useEffect(() => {
+      ensureMarketDataFresh();
+    }, [ensureMarketDataFresh]);
 
     const handleGatedAction = (e: React.MouseEvent, action?: (id: string) => void) => {
       e.stopPropagation();
       if (!isConnected) {
-        setIsModalOpen(true);
+        login();
       } else {
         action?.(position.id);
       }
@@ -65,6 +74,13 @@ export const PositionCardEnhanced = memo<PositionCardEnhancedProps>(
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
               <div className="flex items-center gap-2">
+                {marketData?.image && (
+                  <img
+                    src={marketData.image}
+                    alt={marketData.name}
+                    className="w-5 h-5 rounded-full"
+                  />
+                )}
                 <h4 className="text-lg font-bold text-white tracking-tight">{position.symbol}</h4>
                 <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${side === 'LONG' ? 'bg-[#00D98F]/10 text-[#00D98F]' : 'bg-[#FF3B3B]/10 text-[#FF3B3B]'}`}>
                   {side}

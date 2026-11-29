@@ -32,7 +32,7 @@ export const LeverageChart = memo<LeverageChartProps>(({ data }) => {
 
   const currentLeverage = chartData.length > 0 ? chartData[chartData.length - 1].leverage : '0';
   const maxLeverage = useMemo(
-    () => Math.max(...data.map((p) => p.leverage)).toFixed(1),
+    () => (data.length > 0 ? Math.max(...data.map((p) => p.leverage)).toFixed(1) : '0.0'),
     [data]
   );
 

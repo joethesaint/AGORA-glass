@@ -3,13 +3,13 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Settings, Zap, ShieldAlert, Sliders, ChevronRight, Target, Activity } from 'lucide-react';
-import { useAgentSignals } from '@/hooks/useAgentSignals';
+import { useSignals } from '@/context/SignalContext';
 
 export const StrategyControlPanel = () => {
   const [maxLeverage, setMaxLeverage] = useState(5.0);
   const [safetyBand, setSafetyBand] = useState(0.12);
   const [loading, setLoading] = useState(false);
-  const { sendSignal } = useAgentSignals();
+  const { sendSignal } = useSignals();
 
   const handleUpdate = (param: string, value: number) => {
     setLoading(true);

@@ -8,7 +8,7 @@ import { EventStatsCard } from '@/components/EventStatsCard';
 import { PositionsList } from '@/components/PositionsList';
 import { Position } from '@/types/position';
 import { MockCrashSimulator } from '@/components/MockCrashSimulator';
-import { useAgentSignals } from '@/hooks/useAgentSignals';
+import { useSignals } from '@/context/SignalContext';
 import { LiveMetricsHeader } from '@/components/LiveMetricsHeader';
 import { RescuePath } from '@/components/RescuePath';
 import { ReasoningTraceCard } from '@/components/ReasoningTraceCard';
@@ -37,8 +37,28 @@ export default function Dashboard() {
     updateRescueMetrics
   } = useAnalyticsStore();
   
-  const { signals, status: connectionStatus, sendSignal, lifetimeCount, lifetimeStats } = useAgentSignals();
+  const { signals, status: connectionStatus, sendSignal, lifetimeCount, lifetimeStats } = useSignals();
   
+  // Persistence: Auto-configure sentinel on load if config exists
+  useEffect(() => {
+    if (connectionStatus === 'connected') {
+      const savedConfig = localStorage.getItem('agora_sentinel_config');
+      if (savedConfig) {
+        try {
+          const config = JSON.parse(savedConfig);
+          console.log('🛡️ GLASS: Restoring persistent monitoring for', config.account);
+          sendSignal('CONFIGURE_MONITORING', {
+            account: config.account,
+            isMock: config.isMock,
+            vaultAmount: config.vaultAmount
+          });
+        } catch (err) {
+          console.error('🛡️ GLASS: Failed to restore persistent config', err);
+        }
+      }
+    }
+  }, [connectionStatus, sendSignal]);
+
   const [rescueStage, setRescueStage] = useState<'idle' | 'pinning' | 'releasing' | 'bridging' | 'complete'>('idle');
   const [selectedPosition, setSelectedPosition] = useState<Position | null>(null);
   const [agentMode, setAgentMode] = useState<'sentinel' | 'trading'>('sentinel');
@@ -62,9 +82,8 @@ export default function Dashboard() {
     }
   }, [signals]);
 
-
-
-  const { isConnected, setIsModalOpen, isModalOpen } = useWalletStore();
+  const { isConnected } = useWalletStore();
+  const [isPositionModalOpen, setIsPositionModalOpen] = useState(false);
 
   const handleToggleConfirm = () => {
     sendSignal('TOGGLE_MODE', { mode: pendingMode });
@@ -94,9 +113,9 @@ export default function Dashboard() {
     const pos = positions.find(p => p.id === id);
     if (pos) {
       setSelectedPosition(pos as any);
-      setIsModalOpen(true);
+      setIsPositionModalOpen(true);
     }
-  }, [positions, setIsModalOpen]);
+  }, [positions]);
 
   return (
     <main className="p-8 max-w-7xl mx-auto space-y-8">
@@ -228,8 +247,8 @@ export default function Dashboard() {
 
       <PositionDetailModal
         position={selectedPosition}
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        isOpen={isPositionModalOpen}
+        onClose={() => setIsPositionModalOpen(false)}
         onAddMargin={handleAddMargin}
         onDeleverage={handleDeleverage}
         onClosePosition={handlePositionClose}

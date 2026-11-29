@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWalletStore } from '@/stores/walletStore';
 import { Lock } from 'lucide-react';
+import { usePrivy } from '@privy-io/react-auth';
 
 interface SimulatorProps {
   price: number;
@@ -9,7 +10,8 @@ interface SimulatorProps {
 }
 
 export const MockCrashSimulator: React.FC<SimulatorProps> = ({ price, onPriceChange, onReset }) => {
-  const { isConnected, setIsModalOpen } = useWalletStore();
+  const { isConnected } = useWalletStore();
+  const { login } = usePrivy();
   const [localPrice, setLocalPrice] = useState(price);
 
   // Sync with prop if external price changes (e.g. reset)
@@ -28,7 +30,7 @@ export const MockCrashSimulator: React.FC<SimulatorProps> = ({ price, onPriceCha
       {!isConnected && (
         <div 
           className="absolute inset-0 bg-black/40 backdrop-blur-[2px] z-10 flex flex-col items-center justify-center cursor-pointer group"
-          onClick={() => setIsModalOpen(true)}
+          onClick={login}
         >
           <Lock className="w-6 h-6 text-[#8A93A3] mb-2 group-hover:text-white transition-colors" />
           <p className="text-[10px] font-bold text-white uppercase tracking-widest">Authentication Required</p>

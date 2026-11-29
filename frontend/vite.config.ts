@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@privy-io/react-auth': path.resolve(__dirname, './src/mocks/privy-mock.tsx'),
     },
   },
   server: {

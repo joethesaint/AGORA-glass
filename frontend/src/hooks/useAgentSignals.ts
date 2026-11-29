@@ -27,9 +27,11 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
     marketRegime
   } = useAnalyticsStore();
 
+  // Use a ref for the signal processor to avoid infinite re-connections
+  const processorRef = useRef<any>(null);
+
   const processSignal = useCallback((raw: any) => {
     try {
-      // Fix for null timestamp coming from backend
       const sanitized = {
         ...raw,
         timestamp: raw.timestamp || Date.now() / 1000,
@@ -38,7 +40,6 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
       const validation = AgentSignalSchema.safeParse(sanitized);
 
       if (!validation.success) {
-        console.warn('🛡️ GLASS: Invalid signal format (after fix):', validation.error.format());
         return;
       }
       
@@ -47,7 +48,6 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
       let payload = validatedRaw.data;
       let event_type = validatedRaw.type;
 
-      // Special handling for WSSignal wrapper to flatten it
       if (validatedRaw.type === 'WSSignal' && validatedRaw.data) {
         type = validatedRaw.data.event_type as EventType;
         event_type = validatedRaw.data.event_type;
@@ -74,13 +74,10 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
       }
 
       if (event_type === 'INITIAL_HISTORY') {
-        // Flatten the backend history into the format expected by the store
-        // We take the average or the first symbol's history for the main chart
         const marginValues: { timestamp: number, ratio: number }[] = [];
         const leverageValues: { timestamp: number, leverage: number }[] = [];
         
-        // Use the first symbol found in history for now
-        const firstSymbol = Object.keys(payload.margin)[0];
+        const firstSymbol = Object.keys(payload.margin || {})[0];
         if (firstSymbol) {
             payload.margin[firstSymbol].forEach(([ts, ratio]: [number, number]) => {
                 marginValues.push({ timestamp: ts * 1000, ratio });
@@ -153,13 +150,6 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
           message: `Risk engine determined rescue is necessary: ${payload.reason || 'Critical risk'}`,
           severity: 'critical',
         });
-      } else if (event_type === 'MODE_CHANGED') {
-          triggerAlert({
-              type: 'system',
-              title: 'Agent Mode Swapped',
-              message: `Now operating in ${payload.mode.toUpperCase()} mode`,
-              severity: 'low'
-          });
       }
 
       setSignals((prev) => [signal, ...prev].slice(0, 50));
@@ -174,11 +164,14 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
     }
   }, [updateRescueMetrics, addMarginHistory, addLeverageHistory, updateLivePosition, updateMarketIntelligence, updateLatestReasoningTrace, updateLatestTrade, setHistory, setInitialPositions, marketRegime]);
 
+  // Update processor ref whenever processSignal changes
+  useEffect(() => {
+    processorRef.current = processSignal;
+  }, [processSignal]);
+
   const sendSignal = useCallback((type: string, data: any) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type, ...data }));
-    } else {
-      console.warn('🛡️ GLASS: Cannot send signal, WebSocket not connected');
     }
   }, []);
 
@@ -187,23 +180,36 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
 
     const connect = () => {
       setStatus('connecting');
-      const ws = new WebSocket(url);
-      wsRef.current = ws;
+      try {
+        const ws = new WebSocket(url);
+        wsRef.current = ws;
 
-      ws.onopen = () => {
-        setStatus('connected');
-        console.log('🛡️ GLASS: Connected to Sentinel Bridge');
-      };
+        ws.onopen = () => {
+          setStatus('connected');
+          console.log('🛡️ GLASS: Connected to Sentinel Bridge');
+        };
 
-      ws.onmessage = (event) => {
-        const raw = JSON.parse(event.data);
-        processSignal(raw);
-      };
+        ws.onmessage = (event) => {
+          try {
+            const raw = JSON.parse(event.data);
+            if (processorRef.current) {
+              processorRef.current(raw);
+            }
+          } catch (e) {}
+        };
 
-      ws.onclose = () => {
+        ws.onclose = () => {
+          setStatus('disconnected');
+          reconnectTimeout = setTimeout(connect, 3000);
+        };
+
+        ws.onerror = () => {
+          setStatus('disconnected');
+        };
+      } catch (e) {
         setStatus('disconnected');
         reconnectTimeout = setTimeout(connect, 3000);
-      };
+      }
     };
 
     connect();
@@ -212,7 +218,7 @@ export function useAgentSignals(url: string = 'ws://localhost:8765') {
       if (wsRef.current) wsRef.current.close();
       clearTimeout(reconnectTimeout);
     };
-  }, [url, processSignal]);
+  }, [url]); // Only depend on URL to avoid infinite reconnect loops
 
   return { signals, lastSignal, lifetimeCount, lifetimeStats, status, sendSignal };
 }

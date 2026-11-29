@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, Zap, Lock, ArrowRight, CheckCircle2, Info, LayoutGrid, BarChart3, Radio } from 'lucide-react';
+import { Shield, Zap, LayoutGrid, ArrowRight, CheckCircle2, Radio } from 'lucide-react';
 import { useWalletStore } from '@/stores/walletStore';
+import { usePrivy } from '@privy-io/react-auth';
 
 interface OnboardingWizardProps {
   onComplete: (data: { account: string; vaultAmount: string; isMock: boolean }) => void;
@@ -10,6 +11,7 @@ interface OnboardingWizardProps {
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [step, setStep] = useState(0); // 0: Landing/About, 1: HL Config, 2: Wallet, 3: Review
   const { isConnected, connect, isConnecting, address, connectionType } = useWalletStore();
+  const { login } = usePrivy();
   
   const [hlAccount, setHlAccount] = useState('');
   const [vaultAmount, setVaultAmount] = useState('500');
@@ -31,7 +33,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     }
   }, [isConnected, step]);
 
-  const handleNext = () => {
+  const handleNext = useCallback(() => {
     if (step === 1 && !hlAccount && !isMock) {
       alert('Please enter your Hyperliquid account or "mock_user" to continue.');
       return;
@@ -45,9 +47,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       return;
     }
     setStep(step + 1);
-  };
+  }, [step, hlAccount, isMock, vaultAmount, onComplete]);
 
-  const handleBack = () => setStep(step - 1);
+  const handleBack = useCallback(() => setStep(step - 1), [step]);
 
   // Allow Enter key to continue
   useEffect(() => {
@@ -59,7 +61,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [step, hlAccount, vaultAmount, isMock, address]);
+  }, [step, address, isMock, handleNext]);
 
   const containerVariants = {
     initial: { opacity: 1, y: 0 },
@@ -201,7 +203,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   
                   <div className="grid grid-cols-1 gap-4">
                     <button 
-                      onClick={() => connect('web2')}
+                      onClick={() => connect('web2', login)}
                       disabled={isConnecting}
                       className={`flex flex-col items-start p-4 rounded-xl border transition-all ${
                         connectionType === 'web2' || (isMock && !connectionType)
@@ -217,7 +219,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     </button>
 
                     <button 
-                      onClick={() => connect('web3')}
+                      onClick={() => connect('web3', login)}
                       disabled={isConnecting}
                       className={`flex flex-col items-start p-4 rounded-xl border transition-all ${
                         connectionType === 'web3'

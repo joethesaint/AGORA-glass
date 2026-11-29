@@ -1,16 +1,19 @@
 'use client';
 
-import { useState } from 'react';
-import { Save, RotateCcw, Bell, Wifi, Palette, Shield, ChevronRight, Info } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Save, RotateCcw, Bell, Wifi, Palette, Shield, Info } from 'lucide-react';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
+import { useWalletStore } from '@/stores/walletStore';
+import { useAnalyticsStore } from '@/stores/analyticsStore';
+import { triggerAlert } from '@/components/AlertSystem';
 
-interface SettingsSection {
+interface SettingsSectionProps {
   title: string;
   icon: React.ReactNode;
   children: React.ReactNode;
 }
 
-const SettingsSection = ({ title, icon, children }: SettingsSection) => (
+const SettingsSection = ({ title, icon, children }: SettingsSectionProps) => (
   <div className="agora-card p-5 space-y-4">
     <div className="flex items-center gap-3 pb-3 border-b border-white/5">
       <div className="text-[#00A3FF]">{icon}</div>
@@ -110,34 +113,6 @@ const Input = ({ label, description, value, placeholder, type = 'text', onChange
   </div>
 );
 
-interface SelectProps {
-  label: string;
-  description: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}
-
-const Select = ({ label, description, value, options, onChange }: SelectProps) => (
-  <div className="space-y-2">
-    <div>
-      <p className="text-sm font-medium text-white">{label}</p>
-      <p className="text-xs text-[#8A93A3]">{description}</p>
-    </div>
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full px-4 py-2 bg-[#0a0907] border border-[#1e1e1e] rounded-lg text-white text-sm focus:outline-none focus:border-[#00A3FF] transition-colors appearance-none cursor-pointer"
-    >
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-    </select>
-  </div>
-);
-
 const colorOptions = [
   { value: '#00A3FF', label: 'Blue' },
   { value: '#00D98F', label: 'Green' },
@@ -148,6 +123,9 @@ const colorOptions = [
 ];
 
 export default function SettingsPage() {
+  const { setOnboarded } = useWalletStore();
+  const { clearHistory } = useAnalyticsStore();
+
   // Connection Settings
   const [wsUrl, setWsUrl] = useState('ws://localhost:8765');
   const [autoReconnect, setAutoReconnect] = useState(true);
@@ -171,8 +149,39 @@ export default function SettingsPage() {
   const [compactMode, setCompactMode] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
 
+  useEffect(() => {
+    const saved = localStorage.getItem('agora-settings');
+    if (saved) {
+      try {
+        const p = JSON.parse(saved);
+        if (p.connection) {
+          setWsUrl(p.connection.wsUrl || 'ws://localhost:8765');
+          setAutoReconnect(p.connection.autoReconnect !== false);
+          setReconnectInterval(p.connection.reconnectInterval || 3);
+        }
+        if (p.notifications) {
+          setMarginAlerts(p.notifications.marginAlerts !== false);
+          setRescueAlerts(p.notifications.rescueAlerts !== false);
+          setPriceAlerts(!!p.notifications.priceAlerts);
+          setSoundEnabled(p.notifications.soundEnabled !== false);
+          setToastEnabled(p.notifications.toastEnabled !== false);
+        }
+        if (p.risk) {
+          setMarginThreshold(p.risk.marginThreshold || 0.15);
+          setCriticalMargin(p.risk.criticalMargin || 0.08);
+          setMaxLeverage(p.risk.maxLeverage || 5);
+          setAutoDeleverage(!!p.risk.autoDeleverage);
+        }
+        if (p.appearance) {
+          setAccentColor(p.appearance.accentColor || '#00A3FF');
+          setCompactMode(!!p.appearance.compactMode);
+          setAnimationsEnabled(p.appearance.animationsEnabled !== false);
+        }
+      } catch (e) {}
+    }
+  }, []);
+
   const handleSave = () => {
-    // Save settings to localStorage
     const settings = {
       connection: { wsUrl, autoReconnect, reconnectInterval },
       notifications: { marginAlerts, rescueAlerts, priceAlerts, soundEnabled, toastEnabled },
@@ -180,13 +189,19 @@ export default function SettingsPage() {
       appearance: { accentColor, compactMode, animationsEnabled },
     };
     localStorage.setItem('agora-settings', JSON.stringify(settings));
-    // Update CSS variable for accent color
     document.documentElement.style.setProperty('--accent', accentColor);
+    
+    triggerAlert({
+      type: 'success',
+      title: 'Settings Saved',
+      message: 'Dashboard configuration updated.',
+      severity: 'low'
+    });
   };
 
   const handleReset = () => {
-    if (confirm('Reset all settings to defaults?')) {
-      localStorage.removeItem('agora-settings');
+    if (confirm('Full factory reset will clear all sessions and history. Continue?')) {
+      localStorage.clear();
       window.location.reload();
     }
   };
@@ -194,23 +209,27 @@ export default function SettingsPage() {
   return (
     <ProtectedRoute>
       <main className="p-6 lg:p-8 max-w-5xl mx-auto space-y-8">
-        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-white">Settings</h1>
+            <h1 className="text-2xl font-bold text-white tracking-tight">Settings</h1>
             <p className="text-sm text-[#8A93A3] mt-1">Configure your Sentinel terminal preferences</p>
           </div>
           <div className="flex gap-3">
             <button
-              onClick={handleReset}
-              className="flex items-center gap-2 px-4 py-2 text-sm text-[#8A93A3] border border-[#1e1e1e] rounded-lg hover:border-[#FF3B3B] hover:text-[#FF3B3B] transition-colors"
+              onClick={() => {
+                 if (confirm('Clear local history and cache?')) {
+                   clearHistory();
+                   triggerAlert({ type: 'system', title: 'Cache Cleared', message: 'Local signal history removed.', severity: 'low' });
+                 }
+              }}
+              className="flex items-center gap-2 px-4 py-2 text-sm text-[#8A93A3] border border-white/5 rounded-lg hover:border-white/20 transition-colors"
             >
               <RotateCcw size={14} />
-              Reset
+              Clear Cache
             </button>
             <button
               onClick={handleSave}
-              className="flex items-center gap-2 px-4 py-2 text-sm bg-[#00A3FF] text-white rounded-lg hover:bg-[#0088CC] transition-colors"
+              className="flex items-center gap-3 px-6 py-2.5 bg-[#00A3FF] text-white rounded-xl font-bold text-sm hover:bg-[#008BDB] transition-all shadow-[0_0_20px_rgba(0,163,255,0.3)] active:scale-95"
             >
               <Save size={14} />
               Save Changes
@@ -218,235 +237,73 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Settings Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* About GLASS Section */}
           <div className="lg:col-span-2">
-            <SettingsSection
-              title="About AGORA-glass"
-              icon={<Info size={20} />}
-            >
-              <div className="p-4 space-y-6">
-                <div className="space-y-2">
-                  <h3 className="text-[#00A3FF] font-bold text-sm uppercase tracking-wider">The Mission</h3>
+            <SettingsSection title="About AGORA-glass" icon={<Info size={20} />}>
+               <div className="p-4 space-y-4">
                   <p className="text-sm text-[#8A93A3] leading-relaxed">
-                    AGORA-glass is an autonomous, ultra-low-latency risk management agent designed to protect perpetual futures traders from liquidations. In high-volatility markets, human reaction times are often too slow. GLASS acts as your automated "financial bodyguard," detecting risk and injecting margin in under 500ms.
+                    AGORA-glass is an autonomous risk management agent. It protects perpetual futures traders from liquidations by detecting risk and injecting margin in under 500ms using Circle Gateway and Arc Network.
                   </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="space-y-2">
-                    <h3 className="text-white font-semibold text-sm">1. Fund the Vault</h3>
-                    <p className="text-xs text-[#8A93A3]">
-                      Deposit USDC into the AGORA smart contract on the Arc blockchain. This reserve is only used for emergency rescues.
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <h3 className="text-white font-semibold text-sm">2. Configure Risk</h3>
-                    <p className="text-xs text-[#8A93A3]">
-                      Set your desired margin thresholds and max leverage. The sentinel uses these parameters to monitor your health 24/7.
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <h3 className="text-white font-semibold text-sm">3. Connect & Protect</h3>
-                    <p className="text-xs text-[#8A93A3]">
-                      Once connected to the Sentinel bridge, the agent takes over. If a liquidation is imminent, it executes a rescue in ~250ms.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-white/5 flex flex-col md:flex-row gap-6">
-                  <div className="flex-1 space-y-2">
-                    <h3 className="text-white font-semibold text-sm flex items-center gap-2">
-                      <Shield size={14} className="text-[#00A3FF]" />
-                      "Glass-Box" Transparency
-                    </h3>
-                    <p className="text-xs text-[#8A93A3]">
-                      Every decision generates a cryptographic reasoning trace pinned to the Arc blockchain. Unlike "black-box" bots, GLASS proves exactly why it moved funds, ensuring total accountability.
-                    </p>
-                  </div>
-                  <div className="flex-1 space-y-2">
-                    <h3 className="text-white font-semibold text-sm">Future Roadmap</h3>
-                    <p className="text-xs text-[#8A93A3]">
-                      While starting as a single high-performance sentinel, our architecture is built for a decentralized network. Multi-agent consensus will ensure 100% uptime and eliminate single points of failure.
-                    </p>
-                  </div>
-                </div>
-              </div>
+               </div>
             </SettingsSection>
           </div>
 
-          {/* Connection Settings */}
-          <SettingsSection
-            title="Connection"
-            icon={<Wifi size={20} />}
-          >
-            <Input
-              label="WebSocket URL"
-              description="Sentinel bridge connection endpoint"
-              value={wsUrl}
-              onChange={setWsUrl}
-              placeholder="ws://localhost:8765"
-            />
-            <Toggle
-              label="Auto-Reconnect"
-              description="Automatically reconnect on connection loss"
-              checked={autoReconnect}
-              onChange={setAutoReconnect}
-            />
-            <Slider
-              label="Reconnect Interval"
-              description="Time between reconnection attempts"
-              value={reconnectInterval}
-              min={1}
-              max={30}
-              step={1}
-              unit="s"
-              onChange={setReconnectInterval}
-            />
+          <SettingsSection title="Connection" icon={<Wifi size={20} />}>
+            <Input label="WebSocket URL" description="Sentinel bridge endpoint" value={wsUrl} onChange={setWsUrl} />
+            <Toggle label="Auto-Reconnect" description="Recover lost connections" checked={autoReconnect} onChange={setAutoReconnect} />
           </SettingsSection>
 
-          {/* Notification Settings */}
-          <SettingsSection
-            title="Notifications"
-            icon={<Bell size={20} />}
-          >
-            <Toggle
-              label="Margin Alerts"
-              description="Notify when margin ratio approaches threshold"
-              checked={marginAlerts}
-              onChange={setMarginAlerts}
-            />
-            <Toggle
-              label="Rescue Alerts"
-              description="Notify on rescue operations"
-              checked={rescueAlerts}
-              onChange={setRescueAlerts}
-            />
-            <Toggle
-              label="Price Alerts"
-              description="Notify on significant price movements"
-              checked={priceAlerts}
-              onChange={setPriceAlerts}
-            />
-            <Toggle
-              label="Sound Notifications"
-              description="Play sound for critical alerts"
-              checked={soundEnabled}
-              onChange={setSoundEnabled}
-            />
-            <Toggle
-              label="Toast Notifications"
-              description="Show desktop toast notifications"
-              checked={toastEnabled}
-              onChange={setToastEnabled}
-            />
+          <SettingsSection title="Risk Management" icon={<Shield size={20} />}>
+            <Slider label="Warning Threshold" description="Alert ratio" value={marginThreshold} min={0.05} max={0.5} step={0.01} unit="" onChange={setMarginThreshold} />
+            <Slider label="Critical Level" description="Rescue ratio" value={criticalMargin} min={0.02} max={0.15} step={0.01} unit="" onChange={setCriticalMargin} />
           </SettingsSection>
 
-          {/* Risk Settings */}
-          <SettingsSection
-            title="Risk Management"
-            icon={<Shield size={20} />}
-          >
-            <Slider
-              label="Margin Warning Threshold"
-              description="Alert when margin ratio falls below"
-              value={marginThreshold}
-              min={0.05}
-              max={0.5}
-              step={0.01}
-              unit=""
-              onChange={setMarginThreshold}
-            />
-            <Slider
-              label="Critical Margin Level"
-              description="Trigger emergency actions below this"
-              value={criticalMargin}
-              min={0.02}
-              max={0.15}
-              step={0.01}
-              unit=""
-              onChange={setCriticalMargin}
-            />
-            <Slider
-              label="Maximum Leverage"
-              description="Alert when position leverage exceeds"
-              value={maxLeverage}
-              min={1}
-              max={20}
-              step={0.5}
-              unit="x"
-              onChange={setMaxLeverage}
-            />
-            <Toggle
-              label="Auto-Deleverage"
-              description="Automatically reduce leverage when threshold breached"
-              checked={autoDeleverage}
-              onChange={setAutoDeleverage}
-            />
+          <SettingsSection title="Notifications" icon={<Bell size={20} />}>
+            <Toggle label="Margin Alerts" description="Ratio warnings" checked={marginAlerts} onChange={setMarginAlerts} />
+            <Toggle label="Rescue Alerts" description="Rescue ops" checked={rescueAlerts} onChange={setRescueAlerts} />
           </SettingsSection>
 
-          {/* Appearance Settings */}
-          <SettingsSection
-            title="Appearance"
-            icon={<Palette size={20} />}
-          >
-            <div className="space-y-3">
-              <div>
-                <p className="text-sm font-medium text-white">Accent Color</p>
-                <p className="text-xs text-[#8A93A3]">Primary UI color theme</p>
-              </div>
-              <div className="flex gap-3">
-                {colorOptions.map((color) => (
-                  <button
-                    key={color.value}
-                    onClick={() => setAccentColor(color.value)}
-                    className={`w-8 h-8 rounded-full border-2 transition-all ${
-                      accentColor === color.value ? 'border-white scale-110' : 'border-transparent hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: color.value }}
-                    title={color.label}
-                  />
-                ))}
-              </div>
-            </div>
-            <Toggle
-              label="Compact Mode"
-              description="Reduce spacing for more data density"
-              checked={compactMode}
-              onChange={setCompactMode}
-            />
-            <Toggle
-              label="Animations"
-              description="Enable smooth transitions and animations"
-              checked={animationsEnabled}
-              onChange={setAnimationsEnabled}
-            />
+          <SettingsSection title="Appearance" icon={<Palette size={20} />}>
+            <Toggle label="Compact Mode" description="High density UI" checked={compactMode} onChange={setCompactMode} />
           </SettingsSection>
         </div>
 
-        {/* Danger Zone */}
-        <div className="bg-[#111111] border border-[#FF3B3B]/30 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold text-[#FF3B3B] mb-4 flex items-center gap-2">
-            <Shield size={18} />
-            Danger Zone
-          </h2>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 bg-[#FF3B3B]/5 border border-[#FF3B3B]/10 rounded-lg">
-              <div>
-                <p className="text-sm font-medium text-white">Clear All Data</p>
-                <p className="text-xs text-[#8A93A3]">Remove all local data, settings, and cached signals</p>
-              </div>
-              <button
+        <div className="bg-[#FF3B3B]/5 border border-[#FF3B3B]/20 rounded-2xl p-6 space-y-6">
+          <div className="flex items-center gap-3">
+            <Shield size={18} className="text-[#FF3B3B]" />
+            <h2 className="text-lg font-bold text-white uppercase tracking-tight">Danger Zone</h2>
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 bg-black/20 rounded-xl border border-white/5 space-y-4">
+               <div>
+                 <p className="text-sm font-bold text-white">Reset Onboarding</p>
+                 <p className="text-xs text-[#8A93A3]">Clear monitoring target and vault config.</p>
+               </div>
+               <button
                 onClick={() => {
-                  if (confirm('This will permanently delete all local data. Continue?')) {
-                    localStorage.clear();
-                    window.location.reload();
+                  if (confirm('Reset monitoring config?')) {
+                    localStorage.removeItem('agora_sentinel_config');
+                    setOnboarded(false);
+                    window.location.href = '/';
                   }
                 }}
-                className="px-4 py-2 text-sm text-[#FF3B3B] border border-[#FF3B3B] rounded-lg hover:bg-[#FF3B3B] hover:text-white transition-colors"
+                className="w-full py-2 bg-[#FF3B3B]/10 text-[#FF3B3B] border border-[#FF3B3B]/20 rounded-lg font-bold text-xs hover:bg-[#FF3B3B] hover:text-white transition-all"
               >
-                Clear Data
+                Reset Setup
+              </button>
+            </div>
+
+            <div className="p-4 bg-black/20 rounded-xl border border-white/5 space-y-4">
+               <div>
+                 <p className="text-sm font-bold text-white">Factory Reset</p>
+                 <p className="text-xs text-[#8A93A3]">Wipe all local data, settings, and sessions.</p>
+               </div>
+               <button
+                onClick={handleReset}
+                className="w-full py-2 bg-[#FF3B3B] text-white rounded-lg font-bold text-xs hover:bg-[#D32F2F] transition-all shadow-[0_0_20px_rgba(255,59,59,0.2)]"
+              >
+                Full Reset
               </button>
             </div>
           </div>

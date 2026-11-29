@@ -2,50 +2,74 @@
 
 import { useWalletStore } from '@/stores/walletStore';
 import { Wallet, LogOut, Loader2, ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { UnifiedWalletModal } from './UnifiedWalletModal';
+import { usePrivy, useWallets } from '@privy-io/react-auth';
+import { ethers } from 'ethers';
 
 export const WalletConnect = () => {
-  const { address, isConnected, isConnecting, connect, disconnect, chain, isModalOpen, setIsModalOpen } = useWalletStore();
+  const { login, logout, ready, authenticated, user } = usePrivy();
+  const { wallets } = useWallets();
+  const { chain, isConnected, syncPrivy, clear, updateBalance } = useWalletStore();
+  
   const [showDropdown, setShowDropdown] = useState(false);
 
+  // Sync Privy state to Zustand store for global access
+  useEffect(() => {
+    if (ready) {
+      if (authenticated && user) {
+        const address = user.wallet?.address || wallets[0]?.address || null;
+        const currentChain = wallets[0]?.chainId ? wallets[0]?.chainId.split(':')[1] : 'Arc Testnet';
+        
+        syncPrivy({
+          address,
+          isConnected: true,
+          chain: currentChain,
+        });
+
+        // Fetch real balance if wallet is available
+        if (wallets[0] && wallets[0].getEthereumProvider) {
+          wallets[0].getEthereumProvider().then(provider => {
+            if (!provider) return;
+            const ethersProvider = new ethers.BrowserProvider(provider);
+            ethersProvider.getBalance(address!).then(bal => {
+              updateBalance(parseFloat(ethers.formatEther(bal)).toFixed(2));
+            }).catch(e => console.error(e));
+          }).catch(e => console.error(e));
+        }
+      } else {
+        if (isConnected) {
+          clear();
+        }
+      }
+    }
+  }, [ready, authenticated, user, wallets, isConnected, syncPrivy, clear, updateBalance]);
+
   const formatAddress = (addr: string) => {
+    if (!addr) return '';
     return `${addr.substring(0, 6)}...${addr.substring(addr.length - 4)}`;
   };
 
-  const handleConnect = (type: 'web2' | 'web3') => {
-    connect(type);
-  };
+  const addressToDisplay = user?.wallet?.address || wallets[0]?.address || '';
 
-  if (!isConnected) {
+  if (!ready) {
     return (
-      <>
-        <button
-          onClick={() => setIsModalOpen(true)}
-          disabled={isConnecting}
-          className="flex items-center gap-2 px-4 py-2 bg-[#00A3FF] hover:bg-[#008BDB] disabled:bg-[#00A3FF]/50 text-white rounded-xl font-bold text-sm transition-all shadow-[0_0_20px_rgba(0,163,255,0.3)] active:scale-95"
-        >
-          {isConnecting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Connecting...</span>
-            </>
-          ) : (
-            <>
-              <Wallet className="w-4 h-4" />
-              <span>Connect Wallet</span>
-            </>
-          )}
-        </button>
+      <button disabled className="flex items-center gap-2 px-4 py-2 bg-[#00A3FF]/50 text-white rounded-xl font-bold text-sm">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        <span>Loading...</span>
+      </button>
+    );
+  }
 
-        <UnifiedWalletModal 
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
-          onSelectWeb2={() => handleConnect('web2')}
-          onSelectWeb3={() => handleConnect('web3')}
-        />
-      </>
+  if (!authenticated) {
+    return (
+      <button
+        onClick={login}
+        className="flex items-center gap-2 px-4 py-2 bg-[#00A3FF] hover:bg-[#008BDB] text-white rounded-xl font-bold text-sm transition-all shadow-[0_0_20px_rgba(0,163,255,0.3)] active:scale-95"
+      >
+        <Wallet className="w-4 h-4" />
+        <span>Connect Wallet</span>
+      </button>
     );
   }
 
@@ -57,8 +81,8 @@ export const WalletConnect = () => {
       >
         <div className="w-2 h-2 rounded-full bg-[#00D98F] animate-pulse" />
         <div className="text-left hidden sm:block">
-          <p className="text-[10px] text-[#8A93A3] font-mono leading-none mb-1">{chain}</p>
-          <p className="text-sm font-bold font-mono text-white leading-none">{formatAddress(address!)}</p>
+          <p className="text-[10px] text-[#8A93A3] font-mono leading-none mb-1">{chain || 'Connected'}</p>
+          <p className="text-sm font-bold font-mono text-white leading-none">{formatAddress(addressToDisplay)}</p>
         </div>
         <ChevronDown className={`w-4 h-4 text-[#8A93A3] transition-transform ${showDropdown ? 'rotate-180' : ''}`} />
       </button>
@@ -82,10 +106,15 @@ export const WalletConnect = () => {
                   <div className="w-2 h-2 rounded-full bg-[#00D98F]" />
                   <span className="text-xs text-[#F2F2F2]">Verified Sentinel</span>
                 </div>
+                {user?.email?.address && (
+                  <p className="text-[10px] text-[#8A93A3] mt-2 truncate">
+                    {user.email.address}
+                  </p>
+                )}
               </div>
               <button
                 onClick={() => {
-                  disconnect();
+                  logout();
                   setShowDropdown(false);
                 }}
                 className="w-full flex items-center gap-2 px-4 py-3 text-sm text-[#FF3B3B] hover:bg-[#FF3B3B]/10 transition-colors text-left"

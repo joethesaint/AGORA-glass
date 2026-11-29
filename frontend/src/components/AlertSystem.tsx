@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, Bell, AlertTriangle, TrendingDown, Shield, Check, AlertCircle } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, Bell, AlertTriangle, TrendingDown, Shield, Check, AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export interface Alert {
@@ -13,6 +14,7 @@ export interface Alert {
   read: boolean;
   positionId?: string;
   severity: 'low' | 'medium' | 'high' | 'critical';
+  trace?: string;
 }
 
 interface AlertSystemProps {
@@ -51,7 +53,27 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [toasts, setToasts] = useState<Alert[]>([]);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const toastTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const toggleExpanded = useCallback((id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+        // Reading a trace shouldn't get yanked away by the auto-dismiss timer.
+        const timer = toastTimers.current.get(id);
+        if (timer) {
+          clearTimeout(timer);
+          toastTimers.current.delete(id);
+        }
+      }
+      return next;
+    });
+  }, []);
 
   const unreadCount = alerts.filter((a) => !a.read).length;
 
@@ -87,12 +109,16 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
   }, [settings?.soundEnabled]);
 
   const showToast = useCallback((alert: Alert) => {
-    if (settings?.toastEnabled) {
+    // Default on, matching the Settings page's own "disabled only if explicitly off" convention —
+    // AlertSystem is currently mounted without a settings prop, so this must not default to off.
+    if (settings?.toastEnabled !== false) {
       setToasts((prev) => [...prev, alert]);
-      // Auto dismiss after 5 seconds
-      setTimeout(() => {
+      // Auto dismiss after 5 seconds, unless the user expands it to read the trace
+      const timer = setTimeout(() => {
+        toastTimers.current.delete(alert.id);
         setToasts((prev) => prev.filter((a) => a.id !== alert.id));
       }, 5000);
+      toastTimers.current.set(alert.id, timer);
     }
   }, [settings?.toastEnabled]);
 
@@ -124,6 +150,17 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
   const dismissAlert = useCallback((id: string) => {
     setAlerts((prev) => prev.filter((a) => a.id !== id));
     setToasts((prev) => prev.filter((a) => a.id !== id));
+    setExpandedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    const timer = toastTimers.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimers.current.delete(id);
+    }
   }, []);
 
   const clearAll = useCallback(() => {
@@ -134,15 +171,62 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
   // Expose addAlert globally for other components to use
   useEffect(() => {
     (window as any).__AGORA_ALERTS__ = { addAlert };
-    
+
     // Process queued alerts
     while (alertQueue.length > 0) {
       const queuedAlert = alertQueue.shift();
       addAlert(queuedAlert);
     }
-    
+
     return () => {
       delete (window as any).__AGORA_ALERTS__;
+    };
+  }, [addAlert]);
+
+  // Surface uncaught runtime errors (e.g. failed fetches, WS drops, bad SDK
+  // config) as toasts instead of letting them vanish into the console, so
+  // they can be triaged later from the alert trace instead of right now.
+  const recentErrorSignatures = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    const DEDUPE_WINDOW_MS = 4000;
+    const shouldReport = (signature: string) => {
+      const now = Date.now();
+      const last = recentErrorSignatures.current.get(signature);
+      if (last && now - last < DEDUPE_WINDOW_MS) return false;
+      recentErrorSignatures.current.set(signature, now);
+      return true;
+    };
+
+    const handleError = (event: ErrorEvent) => {
+      const message = event.message || 'Unknown runtime error';
+      if (!shouldReport(message)) return;
+      addAlert({
+        type: 'system',
+        title: 'Runtime Error',
+        message,
+        severity: 'high',
+        trace: event.error?.stack || `${message}\n(at ${event.filename}:${event.lineno}:${event.colno})`,
+      });
+    };
+
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const message = reason?.message || String(reason);
+      if (!shouldReport(message)) return;
+      addAlert({
+        type: 'system',
+        title: 'Unhandled Promise Rejection',
+        message,
+        severity: 'high',
+        trace: reason?.stack || String(reason),
+      });
+    };
+
+    window.addEventListener('error', handleError);
+    window.addEventListener('unhandledrejection', handleRejection);
+    return () => {
+      window.removeEventListener('error', handleError);
+      window.removeEventListener('unhandledrejection', handleRejection);
     };
   }, [addAlert]);
 
@@ -205,12 +289,17 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
         {/* Alert Dropdown */}
         <AnimatePresence>
           {isOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.95 }}
-              className="absolute right-0 top-12 w-80 lg:w-96 bg-[#0B0E14] border border-[#1E2532] rounded-xl shadow-2xl z-50"
-            >
+            <>
+              <div 
+                className="fixed inset-0 z-40" 
+                onClick={() => setIsOpen(false)} 
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                className="absolute right-0 top-12 w-80 lg:w-96 bg-[#0B0E14] border border-[#1E2532] rounded-xl shadow-2xl z-50"
+              >
               {/* Header */}
               <div className="flex items-center justify-between p-4 border-b border-[#1E2532]">
                 <h3 className="font-semibold text-white flex items-center gap-2">
@@ -250,15 +339,19 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
                 ) : (
                   alerts.map((alert) => {
                     const Icon = alertIcons[alert.type];
+                    const isExpanded = expandedIds.has(alert.id);
                     return (
                       <div
                         key={alert.id}
-                        className={`p-4 border-b border-[#1E2532] hover:bg-[#1E2532]/30 transition-colors ${
+                        className={`border-b border-[#1E2532] hover:bg-[#1E2532]/30 transition-colors ${
                           !alert.read ? 'bg-[#00A3FF]/5' : ''
                         }`}
-                        onClick={() => markAsRead(alert.id)}
+                        onClick={() => {
+                          markAsRead(alert.id);
+                          if (alert.trace) toggleExpanded(alert.id);
+                        }}
                       >
-                        <div className="flex gap-3">
+                        <div className="flex gap-3 p-4">
                           <div className={`p-2 rounded-lg border ${severityColors[alert.severity]} ${bgColors[alert.severity]}`}>
                             <Icon size={14} />
                           </div>
@@ -280,52 +373,93 @@ export const AlertSystem = ({ settings }: AlertSystemProps) => {
                             <p className="text-xs text-[#8A93A3] mt-1 line-clamp-2">
                               {alert.message}
                             </p>
-                            <p className="text-[10px] text-[#484848] mt-2">
-                              {formatTime(alert.timestamp)}
-                            </p>
+                            <div className="flex items-center justify-between mt-2">
+                              <p className="text-[10px] text-[#484848]">
+                                {formatTime(alert.timestamp)}
+                              </p>
+                              {alert.trace && (
+                                <span className="text-[10px] text-[#00A3FF] flex items-center gap-1">
+                                  {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+                                  {isExpanded ? 'Hide' : 'Show'} trace
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
+                        {isExpanded && alert.trace && (
+                          <pre
+                            className="text-[10px] text-[#8A93A3] bg-black/40 border-t border-[#1E2532] p-3 mx-4 mb-4 rounded max-h-48 overflow-auto whitespace-pre-wrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {alert.trace}
+                          </pre>
+                        )}
                       </div>
                     );
                   })
                 )}
               </div>
             </motion.div>
+            </>
           )}
         </AnimatePresence>
       </div>
 
-      {/* Toast Notifications */}
-      <div className="fixed bottom-4 right-4 z-50 space-y-2">
+      {/* Toast Notifications — portaled to <body> so ancestors with a backdrop-filter/
+          transform (like the sticky header's backdrop-blur) can't trap this fixed layer. */}
+      {createPortal(
+        <div className="fixed bottom-4 right-4 z-50 space-y-2">
         <AnimatePresence>
           {toasts.map((toast) => {
             const Icon = alertIcons[toast.type];
+            const isExpanded = expandedIds.has(toast.id);
             return (
               <motion.div
                 key={toast.id}
                 initial={{ opacity: 0, x: 100, scale: 0.9 }}
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 100, scale: 0.9 }}
-                className={`flex items-center gap-3 p-4 bg-[#0B0E14] border border-[#1E2532] rounded-xl shadow-2xl max-w-sm ${bgColors[toast.severity]}`}
+                className={`bg-[#0B0E14] border border-[#1E2532] rounded-xl shadow-2xl max-w-sm overflow-hidden ${bgColors[toast.severity]}`}
               >
-                <div className={`p-2 rounded-lg border ${severityColors[toast.severity]}`}>
-                  <Icon size={14} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-white">{toast.title}</p>
-                  <p className="text-xs text-[#8A93A3] truncate">{toast.message}</p>
-                </div>
-                <button
-                  onClick={() => dismissAlert(toast.id)}
-                  className="text-[#484848] hover:text-white flex-shrink-0"
+                <div
+                  className={`flex items-center gap-3 p-4 ${toast.trace ? 'cursor-pointer' : ''}`}
+                  onClick={() => toast.trace && toggleExpanded(toast.id)}
                 >
-                  <X size={14} />
-                </button>
+                  <div className={`p-2 rounded-lg border ${severityColors[toast.severity]} flex-shrink-0`}>
+                    <Icon size={14} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-white">{toast.title}</p>
+                    <p className="text-xs text-[#8A93A3] truncate">{toast.message}</p>
+                    {toast.trace && (
+                      <span className="text-[10px] text-[#00A3FF] flex items-center gap-1 mt-1">
+                        {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+                        {isExpanded ? 'Hide' : 'Show'} trace
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      dismissAlert(toast.id);
+                    }}
+                    className="text-[#484848] hover:text-white flex-shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                {isExpanded && toast.trace && (
+                  <pre className="text-[10px] text-[#8A93A3] bg-black/40 border-t border-[#1E2532] p-3 max-h-48 overflow-auto whitespace-pre-wrap">
+                    {toast.trace}
+                  </pre>
+                )}
               </motion.div>
             );
           })}
         </AnimatePresence>
-      </div>
+        </div>,
+        document.body
+      )}
     </>
   );
 };
