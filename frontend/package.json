@@ -12,10 +12,12 @@
   },
   "dependencies": {
     "@circle-fin/app-kit": "^1.5.1",
+    "@privy-io/react-auth": "^3.27.1",
     "ethers": "^6.16.0",
     "framer-motion": "^12.38.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-is": "^19.2.6",
     "react-router-dom": "^7.0.0",
     "recharts": "^3.8.1",
     "recharts-scale": "^0.4.5",
